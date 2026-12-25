@@ -8,6 +8,7 @@ final class MediaProbe {
     private static final String CORE="""
 const out=[],seen=new Set();
 function absolute(raw,doc){
+  if(typeof raw!=="string"||!raw.trim()||raw.trim().startsWith("#"))return "";
   try{let u=new URL(raw,doc.baseURI);if(/^https?:$/.test(u.protocol)&&!u.username&&!u.password&&!/\\.mpd$/i.test(u.pathname))return u.href;}catch(e){}
   return '';
 }

@@ -8,7 +8,7 @@ const r=(function(){const HIT=true,FULL=false,RX=.1,RY=.1;
 '''+src+'''
 })();
 document.body.innerText=JSON.stringify(r);
-if(r.length===5&&r[0].selected&&r[0].choices[0].q==='720p'&&r[0].choices[1].q==='480p')document.title='PASS';
+if(r[0].choices.length===2&&r.length===5&&r[0].selected&&r[0].choices[0].q==='720p'&&r[0].choices[1].q==='480p')document.title='PASS';
 </script>'''
 with tempfile.TemporaryDirectory() as d:
     f=Path(d)/'probe.html';f.write_text(html)
