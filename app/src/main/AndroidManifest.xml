@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <application android:allowBackup="false" android:label="Ahmet bravser +" android:icon="@drawable/app_icon" android:theme="@style/AppTheme" android:usesCleartextTraffic="true">
+    <application android:allowBackup="false" android:label="Ahmet Media" android:icon="@drawable/app_icon" android:theme="@style/AppTheme" android:usesCleartextTraffic="true">
         <activity android:name="com.ahmet.bravser.MainActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>

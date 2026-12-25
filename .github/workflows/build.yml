@@ -34,3 +34,6 @@ jobs:
           name: Ahmet-bravser-APK
           path: Ahmet-bravser.apk
           if-no-files-found: error
+      - name: Android WebView long press smoke test
+        timeout-minutes: 7
+        run: bash tests/android.sh

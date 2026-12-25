@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
     final Set<DownloadEngine.Task> reported=new HashSet<>();
     int displayed=-1;
     void countVideos(int n){
-        if(displayed==n)return;displayed=n;
+        if(displayed==n)return;displayed=n;updateFloating();
         radar.setText(n==0?"▷":"▶ "+n);radar.setTextSize(n==0?23:14);
         radar.setTextColor(n==0?TEXT:BG);radar.setBackground(bg(n==0?CARD:ACCENT,18));
         radar.setContentDescription(n+" video • Tara");
@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
         address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);address.setImeOptions(EditorInfo.IME_ACTION_GO);
         top.addView(address,new LinearLayout.LayoutParams(0,dp(42),1));
         top.addView(icon("↻","Yenile",()->web.reload()),new LinearLayout.LayoutParams(dp(43),dp(42)));
-        radar=icon("▷","Videoları tara",()->scan(web,false,0,0,false,true));countVideos(0);
+        radar=icon("▷","Videoları tara",()->requestVideo(false,0,0,fullScreen!=null,null));countVideos(0);
         top.addView(radar,new LinearLayout.LayoutParams(dp(60),dp(39)));browser.addView(top);
         loading=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         loading.setProgressTintList(ColorStateList.valueOf(ACCENT));browser.addView(loading,new LinearLayout.LayoutParams(-1,dp(3)));
@@ -90,6 +90,13 @@ public class MainActivity extends Activity {
         libraryTab=icon("•••","Menü",()->showMenu());libraryTab.setTextSize(16);
         for(TextView t:new TextView[]{browserTab,forward,home,downloadsTab,tabsButton,libraryTab})nav.addView(t,new LinearLayout.LayoutParams(0,dp(44),1));
         root.addView(nav);
+        floating=text("↓  İndir",14,BG);floating.setGravity(Gravity.CENTER);
+        floating.setTypeface(Typeface.DEFAULT,Typeface.BOLD);floating.setPadding(dp(16),0,dp(16),0);
+        floating.setElevation(dp(7));floating.setBackground(bg(ACCENT,22));
+        floating.setContentDescription("Video indirme menüsü");floating.setVisibility(View.GONE);
+        FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(-2,dp(44),Gravity.BOTTOM|Gravity.END);
+        fp.setMargins(0,0,dp(14),dp(76));frame.addView(floating,fp);
+        floating.setOnClickListener(v->requestVideo(false,0,0,fullScreen!=null,null));
         address.setOnEditorActionListener((v,a,e)->{navigate();return true;});
         address.setOnFocusChangeListener((v,f)->{if(!f&&web!=null&&web.getUrl()!=null)address.setText(web.getUrl());});
     }
@@ -121,7 +128,7 @@ public class MainActivity extends Activity {
         item.addView(labels,new LinearLayout.LayoutParams(0,-2,1));item.addView(text("›",24,MUTED));item.setOnClickListener(v->run.run());l.addView(item);gap(l,9);
     }
     TextView icon(String glyph,String desc,Runnable run){TextView v=text(glyph,24,TEXT);v.setGravity(Gravity.CENTER);v.setContentDescription(desc);v.setOnClickListener(x->run.run());return v;}
-    void select(String name){if(fullScreen!=null)hideFullScreen();if(player!=null){player.stopPlayback();player=null;}if(web!=null&&!name.equals("browser"))web.onPause();screen=name;content.removeAllViews();downloadsTab.setTextColor(name.equals("downloads")?ACCENT:TEXT);}
+    void select(String name){if(fullScreen!=null)hideFullScreen();if(player!=null){player.stopPlayback();player=null;}if(web!=null&&!name.equals("browser"))web.onPause();screen=name;updateFloating();content.removeAllViews();downloadsTab.setTextColor(name.equals("downloads")?ACCENT:TEXT);}
     void showBrowser(){select("browser");content.addView(browser,new FrameLayout.LayoutParams(-1,-1));if(web!=null)web.onResume();}
     void navigate(){String s=address.getText().toString().trim();if(s.isEmpty()||web==null)return;if(!s.matches("(?i)^https?://.*")){if(s.contains(".")&&!s.contains(" ")&&!s.contains(":"))s="https://"+s;else s="https://www.google.com/search?q="+Uri.encode(s);}address.clearFocus();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);web.loadUrl(s);}
     boolean isHttp(String u){if(u==null)return false;Uri parsed=Uri.parse(u);return ("https".equalsIgnoreCase(parsed.getScheme())||"http".equalsIgnoreCase(parsed.getScheme()))&&parsed.getHost()!=null;}
@@ -148,14 +155,13 @@ public class MainActivity extends Activity {
             @Override public void onReceivedTitle(WebView v,String title){tab.title=title==null?"Sekme":title;persistTabs();}
             @Override public boolean onCreateWindow(WebView v,boolean dialog,boolean gesture,Message msg){if(!gesture)return false;BrowserTab t=new BrowserTab(++tabId,"https://www.google.com");tabs.add(t);t.view=createWeb(t);WebView.WebViewTransport transport=(WebView.WebViewTransport)msg.obj;transport.setWebView(t.view);msg.sendToTarget();activate(tabs.size()-1);return true;}
             @Override public void onCloseWindow(WebView v){int i=tabs.indexOf(tab);if(i>=0)closeTab(i);}
-            @Override public void onShowCustomView(View v,CustomViewCallback c){if(w!=web||fullScreen!=null){c.onCustomViewHidden();return;}fullScreen=v;fullCallback=c;frame.addView(v,new FrameLayout.LayoutParams(-1,-1));root.setVisibility(View.GONE);getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);}
+            @Override public void onShowCustomView(View v,CustomViewCallback c){if(w!=web||fullScreen!=null){c.onCustomViewHidden();return;}fullScreen=v;fullCallback=c;frame.addView(v,new FrameLayout.LayoutParams(-1,-1));root.setVisibility(View.GONE);updateFloating();getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);}
             @Override public void onHideCustomView(){hideFullScreen();}
         });
         w.setOnLongClickListener(v->{
             WebView.HitTestResult result=w.getHitTestResult();
             if(result!=null&&isHttp(result.getExtra())&&(result.getType()==WebView.HitTestResult.SRC_ANCHOR_TYPE||result.getType()==WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)){
-                String link=result.getExtra();cancelHold();
-                new AlertDialog.Builder(this).setItems(new String[]{"Arka sekmede aç","Yeni sekmede aç","Video olarak indir"},(d,i)->{if(i==2)confirmDownload(link);else newTab(link,i==1);}).show();
+                if(holding)anchor=result.getExtra();
             }
             return true;
         });
@@ -166,16 +172,101 @@ public class MainActivity extends Activity {
     void newTab(String url,boolean activate){BrowserTab t=new BrowserTab(++tabId,isHttp(url)?url:"https://www.google.com");tabs.add(t);if(activate)activate(tabs.size()-1);else{tabsButton.setText(String.valueOf(tabs.size()));persistTabs();}}
     void closeTab(int i){if(i<0||i>=tabs.size())return;BrowserTab t=tabs.remove(i);if(t.view!=null){if(t.view==web)web=null;if(t.view.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)t.view.getParent()).removeView(t.view);t.view.destroy();}if(tabs.isEmpty())tabs.add(new BrowserTab(++tabId,"https://www.google.com"));activate(Math.max(0,Math.min(tabs.size()-1,i<=activeTab?activeTab-1:activeTab)));showTabs();}
     void showTabs(){select("tabs");LinearLayout l=makePage("Sekmeler",tabs.size()+" açık sekme");Button create=button("＋ Yeni sekme",true);l.addView(create,new LinearLayout.LayoutParams(-1,dp(45)));create.setOnClickListener(v->newTab("https://www.google.com",true));gap(l,12);for(int i=tabs.size()-1;i>=0;i--){final int index=i;BrowserTab t=tabs.get(i);LinearLayout entry=row();entry.setPadding(dp(12),dp(8),dp(5),dp(8));entry.setBackground(bg(i==activeTab?0xff244438:CARD,12));LinearLayout labels=col();TextView h=heading(t.title,15);h.setSingleLine(true);labels.addView(h);TextView label=text(t.url,11,MUTED);label.setSingleLine(true);labels.addView(label);entry.addView(labels,new LinearLayout.LayoutParams(0,-2,1));labels.setOnClickListener(v->activate(index));TextView close=icon("×","Sekmeyi kapat",()->closeTab(index));entry.addView(close,new LinearLayout.LayoutParams(dp(44),dp(42)));l.addView(entry,new LinearLayout.LayoutParams(-1,-2));gap(l,7);}}
-    void showMenu(){String[] options={"Tarayıcı","Sayfadaki videolar","Bağlantıdan indir","Yeni sekme","Videolarım","Ayarlar"};new AlertDialog.Builder(this).setItems(options,(d,w)->{switch(w){case 0:showBrowser();break;case 1:showBrowser();scan(web,false,0,0,false,true);break;case 2:pasteLink();break;case 3:newTab("https://www.google.com",true);break;case 4:showLibrary();break;case 5:showSettings();break;}}).show();}
-    void cancelHold(){if(holdAction!=null){handler.removeCallbacks(holdAction);holdAction=null;}holding=false;}
-    @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev){
-        if(unlocked&&screen.equals("browser")&&web!=null){int action=ev.getActionMasked();if(action==MotionEvent.ACTION_DOWN){cancelHold();View target=fullScreen!=null?fullScreen:web;int[] xy=new int[2];target.getLocationOnScreen(xy);float x=ev.getRawX()-xy[0],y=ev.getRawY()-xy[1];if(x>=0&&y>=0&&x<target.getWidth()&&y<target.getHeight()){holding=true;holdX=ev.getRawX();holdY=ev.getRawY();WebView pressed=web;boolean full=fullScreen!=null;double rx=x/Math.max(1,target.getWidth()),ry=y/Math.max(1,target.getHeight());holdAction=()->{if(holding&&web==pressed){holding=false;scan(pressed,true,rx,ry,full,true);}};handler.postDelayed(holdAction,2000);}}else if(action==MotionEvent.ACTION_MOVE){if(holding&&(Math.abs(ev.getRawX()-holdX)>dp(17)||Math.abs(ev.getRawY()-holdY)>dp(17)))cancelHold();}else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN)cancelHold();}
+    void showMenu(){String[] options={"Tarayıcı","Sayfadaki videolar","Bağlantıdan indir","Yeni sekme","Videolarım","Ayarlar"};new AlertDialog.Builder(this).setItems(options,(d,w)->{switch(w){case 0:showBrowser();break;case 1:showBrowser();requestVideo(false,0,0,fullScreen!=null,null);break;case 2:pasteLink();break;case 3:newTab("https://www.google.com",true);break;case 4:showLibrary();break;case 5:showSettings();break;}}).show();}
+    String anchor;
+    AlertDialog discovery;
+    TextView discoveryStatus;
+    TextView floating;
+    int inquiry;
+    void cancelHold(){
+        if(holdAction!=null)handler.removeCallbacks(holdAction);
+        holdAction=null;holding=false;anchor=null;
+    }
+    void linkMenu(String link){
+        if(!isHttp(link)||!unlocked||stopped)return;
+        new AlertDialog.Builder(this).setItems(new String[]{"Arka sekmede aç","Yeni sekmede aç","Video olarak indir"},
+            (d,i)->{if(i==2)confirmDownload(link);else newTab(link,i==1);}).show();
+    }
+    void closeDiscovery(){
+        if(discovery!=null)discovery.dismiss();
+        discovery=null;
+    }
+    void requestVideo(boolean hit,double rx,double ry,boolean full,String link){
+        if(!unlocked||stopped||isFinishing()||web==null)return;
+        closeDiscovery();
+        int token=++inquiry;
+        LinearLayout box=col();box.setPadding(dp(20),dp(16),dp(20),dp(16));
+        TextView title=heading("Videoyu indir",22);box.addView(title);gap(box,10);
+        discoveryStatus=text("Oynatıcı ve bağlantılar taranıyor…",14,MUTED);
+        box.addView(discoveryStatus);gap(box,14);
+        Button retry=button("Tekrar tara",true);retry.setOnClickListener(v->requestVideo(hit,rx,ry,full,link));
+        box.addView(retry,new LinearLayout.LayoutParams(-1,dp(48)));
+        Button paste=button("Bağlantıdan indir",false);
+        paste.setOnClickListener(v->{closeDiscovery();pasteLink();});
+        box.addView(paste,new LinearLayout.LayoutParams(-1,dp(48)));
+        if(isHttp(link)){
+            Button more=button("Bağlantı seçenekleri",false);
+            more.setOnClickListener(v->{closeDiscovery();linkMenu(link);});box.addView(more);
+        }
+        AlertDialog d=new AlertDialog.Builder(this).setView(box).create();
+        discovery=d;
+        d.setOnDismissListener(q->{if(discovery==d){discovery=null;inquiry++;}});
+        d.show();Window win=d.getWindow();
+        if(win!=null){win.setGravity(Gravity.BOTTOM);win.setBackgroundDrawable(bg(BG,22));win.setLayout(-1,-2);}
+        handler.postDelayed(()->{
+            if(token==inquiry&&discovery==d)
+                discoveryStatus.setText("Kaynak alınamadı. Videoyu oynatıp tekrar tara. Korumalı yayınlar desteklenmez.");
+        },2800);
+        scan(web,hit,rx,ry,full,true);
+    }
+    void updateFloating(){
+        if(floating==null)return;
+        boolean full=fullScreen!=null;
+        floating.setText(displayed>0?"↓  İndir  ·  "+displayed:"↓  İndir");
+        floating.setVisibility(unlocked&&!stopped&&screen.equals("browser")&&(full||displayed>0)?View.VISIBLE:View.GONE);
+        if(full)floating.bringToFront();
+    }
+    boolean swallowed;
+    @Override public boolean dispatchTouchEvent(MotionEvent ev){
+        int a=ev.getActionMasked();
+        if(a==MotionEvent.ACTION_DOWN){cancelHold();swallowed=false;}
+        if(swallowed)return true;
+        if(unlocked&&!stopped&&screen.equals("browser")&&web!=null){
+            if(a==MotionEvent.ACTION_DOWN){
+                View target=fullScreen==null?web:fullScreen;
+                int[] pos=new int[2];target.getLocationOnScreen(pos);
+                float x=ev.getRawX()-pos[0],y=ev.getRawY()-pos[1];
+                android.graphics.Rect bounds=new android.graphics.Rect();
+                boolean onButton=floating.getGlobalVisibleRect(bounds)&&bounds.contains((int)ev.getRawX(),(int)ev.getRawY());
+                if(!onButton&&x>=0&&y>=0&&x<target.getWidth()&&y<target.getHeight()){
+                    holding=true;holdX=ev.getRawX();holdY=ev.getRawY();
+                    double rx=x/target.getWidth(),ry=y/target.getHeight();
+                    boolean full=fullScreen!=null;WebView pressed=web;
+                    long start=ev.getDownTime();float px=ev.getX(),py=ev.getY();
+                    holdAction=()->{
+                        if(!holding||!unlocked||stopped||pressed!=web||!screen.equals("browser"))return;
+                        holding=false;swallowed=true;
+                        MotionEvent cancel=MotionEvent.obtain(start,SystemClock.uptimeMillis(),MotionEvent.ACTION_CANCEL,px,py,0);
+                        super.dispatchTouchEvent(cancel);cancel.recycle();
+                        target.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        requestVideo(true,rx,ry,full,anchor);
+                    };
+                    handler.postAtTime(holdAction,start+2000);
+                }
+            }else if(a==MotionEvent.ACTION_MOVE&&holding){
+                if(Math.hypot(ev.getRawX()-holdX,ev.getRawY()-holdY)>dp(26))cancelHold();
+            }else if(a==MotionEvent.ACTION_UP){
+                String link=anchor;boolean show=holding&&isHttp(link);cancelHold();
+                if(show){handler.post(()->linkMenu(link));}
+            }else if(a==MotionEvent.ACTION_CANCEL||a==MotionEvent.ACTION_POINTER_DOWN)cancelHold();
+        }
         return super.dispatchTouchEvent(ev);
     }
     static final class Choice{final String url,q;Choice(String url,String q){this.url=url;this.q=q.isEmpty()?"Orijinal":q;}}
     static final class MediaGroup{final String key,host,title;final boolean selected;final ArrayList<Choice> choices=new ArrayList<>();MediaGroup(String key,String host,String title,boolean selected){this.key=key;this.host=host;this.title=title;this.selected=selected;}}
     void scan(WebView view,boolean hit,double rx,double ry,boolean full,boolean show){
-        if(view==null||!isHttp(view.getUrl())){if(show)toast("Önce bir video sayfası aç.");return;}
+        final int token=inquiry;
+        if(view==null||!isHttp(view.getUrl())){if(show&&discovery!=null)discoveryStatus.setText("Önce bir video sayfası aç.");return;}
         String url=view.getUrl(),host=Uri.parse(url).getHost();
         BrowserTab tab=tabs.get(activeTab);
         view.evaluateJavascript(MediaProbe.script(rx,ry,hit,full),raw->{
@@ -203,9 +294,14 @@ public class MainActivity extends Activity {
             }
             for(MediaGroup g:found)siteMedia.put(host+"|"+g.choices.get(0).url,g);
             while(siteMedia.size()>500)siteMedia.remove(siteMedia.keySet().iterator().next());
-            countVideos(found.size());if(!show)return;
+            countVideos(found.size());if(!show||token!=inquiry||discovery==null||!discovery.isShowing())return;
+            if(found.isEmpty()){
+                discoveryStatus.setText("İndirilebilir dosya bulunamadı. Videoyu oynatıp tekrar tara. Site erişimi kısıtlamış veya farklı bir yayın biçimi kullanıyor olabilir.");
+                return;
+            }
+            closeDiscovery();
             if(hit&&selected!=null&&!selected.choices.isEmpty()){showVideoSheet(selected);return;}
-            if(found.isEmpty()){toast("Kaynak bulunamadı. Videoyu başlatıp sağ üstteki ▷ düğmesine dokun. Korumalı yayınlar desteklenmez.");return;}
+
             if(found.size()==1)showVideoSheet(found.get(0));else showMediaList(found);
         });
     }
@@ -286,7 +382,7 @@ public class MainActivity extends Activity {
         Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(folder,DocumentsContract.getTreeDocumentId(folder));int count=0;
         try(Cursor c=getContentResolver().query(children,cols,null,null,null)){if(c!=null)while(c.moveToNext()){String mime=c.getString(2),name=c.getString(1);if((mime!=null&&mime.startsWith("video/"))||(name!=null&&name.matches("(?i).*\\.(mp4|webm|m4v|mkv|mov|mpeg|mpg|3gp|avi|ts)$"))){Uri file=DocumentsContract.buildDocumentUriUsingTree(folder,c.getString(0));LinearLayout card=col();card.setBackground(bg(CARD,13));card.setPadding(dp(13),dp(9),dp(13),dp(9));card.addView(heading(name,15));card.addView(text(pretty(c.getLong(3))+" • Oynatmak için dokun",12,MUTED));card.setOnClickListener(v->play(file,name));l.addView(card,new LinearLayout.LayoutParams(-1,-2));gap(l,8);count++;}}}catch(Exception e){l.addView(text("Klasör açılamadı. Yeniden seçmeyi dene.",15,MUTED));return;}if(count==0)l.addView(text("Bu klasörde video bulunamadı.",15,MUTED));}
     void play(Uri uri,String name){select("player");LinearLayout l=col();l.setPadding(dp(8),dp(8),dp(8),dp(8));l.setBackgroundColor(BG);Button back=button("‹ Videolara dön",false);l.addView(back,new LinearLayout.LayoutParams(-1,dp(42)));back.setOnClickListener(v->showLibrary());TextView h=heading(name,16);h.setPadding(dp(8),dp(8),dp(8),dp(8));l.addView(h);FrameLayout area=new FrameLayout(this);area.setBackgroundColor(Color.BLACK);l.addView(area,new LinearLayout.LayoutParams(-1,0,1));player=new VideoView(this);area.addView(player,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));MediaController controls=new MediaController(this);controls.setAnchorView(player);player.setMediaController(controls);player.setVideoURI(uri);player.setOnErrorListener((m,a,b)->{toast("Bu video biçimi cihazın oynatıcısında desteklenmiyor.");return true;});player.setOnPreparedListener(m->player.start());content.addView(l,new FrameLayout.LayoutParams(-1,-1));}
-    void hideFullScreen(){if(fullScreen!=null){frame.removeView(fullScreen);fullScreen=null;root.setVisibility(View.VISIBLE);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);if(fullCallback!=null)fullCallback.onCustomViewHidden();fullCallback=null;}}
+    void hideFullScreen(){if(fullScreen!=null){frame.removeView(fullScreen);fullScreen=null;updateFloating();root.setVisibility(View.VISIBLE);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);if(fullCallback!=null)fullCallback.onCustomViewHidden();fullCallback=null;}}
     void showSettings(){String[] options={"İndirme klasörü: "+folderName(),"Parça sayısı: "+parts,hasPin()?"PIN değiştir veya kaldır":"Uygulama PIN'i oluştur","Tarayıcı geçmişi ve oturum verilerini temizle"};new AlertDialog.Builder(this).setTitle("Ayarlar").setItems(options,(d,w)->{if(w==0)chooseFolder();else if(w==1)chooseParts();else if(w==2)pinSettings();else new AlertDialog.Builder(this).setTitle("Tarayıcı verileri silinsin mi?").setMessage("Web oturumların kapanabilir. İndirilen videolar silinmez.").setNegativeButton("İptal",null).setPositiveButton("Temizle",(a,b)->{siteMedia.clear();playlists.clear();for(BrowserTab t:tabs)t.network.clear();web.clearCache(true);web.clearHistory();CookieManager.getInstance().removeAllCookies(null);WebStorage.getInstance().deleteAllData();toast("Tarayıcı verileri temizlendi");}).show();}).setNegativeButton("Kapat",null).show();}
     void chooseParts(){int[] values={1,4,8,16};String[] labels={"1 — standart","4 — dengeli","8 — hızlı","16 — desteklenirse"};int index=2;for(int i=0;i<values.length;i++)if(parts==values[i])index=i;new AlertDialog.Builder(this).setTitle("Dosya başına bağlantı").setSingleChoiceItems(labels,index,(d,w)->{parts=values[w];prefs.edit().putInt("parts",parts).apply();d.dismiss();if(screen.equals("downloads"))showDownloads();}).setNegativeButton("Kapat",null).show();}
     boolean hasPin(){return prefs.contains("pinHash")&&prefs.contains("pinSalt");}
@@ -296,10 +392,10 @@ public class MainActivity extends Activity {
     void savePin(String pin){try{byte[] salt=new byte[16];new SecureRandom().nextBytes(salt);prefs.edit().putString("pinSalt",Base64.encodeToString(salt,Base64.NO_WRAP)).putString("pinHash",Base64.encodeToString(hash(pin,salt),Base64.NO_WRAP)).apply();getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);toast("PIN kaydedildi");}catch(Exception e){toast("PIN kaydedilemedi.");}}
     void newPin(){LinearLayout fields=col();fields.setPadding(dp(20),0,dp(20),0);EditText first=pinField(),second=pinField();second.setHint("PIN tekrar");fields.addView(first);fields.addView(second);AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Yeni PIN").setMessage("PIN uygulamaya girişte sorulur. İndirilen dosyaları şifrelemez.").setView(fields).setNegativeButton("İptal",null).setPositiveButton("Kaydet",null).create();dlg.setOnShowListener(d->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String s=first.getText().toString();if(!s.matches("[0-9]{4,8}")){first.setError("4–8 rakam gir");return;}if(!s.equals(second.getText().toString())){second.setError("PIN eşleşmiyor");return;}savePin(s);dlg.dismiss();}));dlg.show();}
     void pinSettings(){if(!hasPin()){newPin();return;}EditText e=pinField();AlertDialog d=new AlertDialog.Builder(this).setTitle("Mevcut PIN").setView(e).setNegativeButton("İptal",null).setPositiveButton("Devam",null).create();d.setOnShowListener(q->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(!valid(e.getText().toString())){e.setError("PIN yanlış");return;}d.dismiss();new AlertDialog.Builder(this).setTitle("PIN ayarları").setItems(new String[]{"PIN değiştir","PIN kaldır"},(a,b)->{if(b==0)newPin();else{prefs.edit().remove("pinSalt").remove("pinHash").apply();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);toast("PIN kaldırıldı");}}).show();}));d.show();}
-    void showLock(){if(lockVisible||!hasPin())return;lockVisible=true;unlocked=false;getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);root.setVisibility(View.INVISIBLE);EditText e=pinField();AlertDialog d=new AlertDialog.Builder(this).setTitle("Ahmet bravser kilitli").setMessage("Devam etmek için PIN gir.").setView(e).setCancelable(false).setPositiveButton("Aç",null).setNegativeButton("Çık",(a,b)->finish()).create();d.setOnShowListener(q->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(!valid(e.getText().toString())){e.setError("PIN yanlış");return;}unlocked=true;lockVisible=false;root.setVisibility(View.VISIBLE);d.dismiss();}));d.show();}
-    final Runnable tick=new Runnable(){public void run(){if(!isFinishing()&&!isDestroyed()){if(unlocked&&!stopped){if(screen.equals("browser")&&fullScreen==null)scan(web,false,0,0,false,false);refreshJobs();}handler.postDelayed(this,1500);}}};
-    @Override protected void onStart(){super.onStart();stopped=false;if(hasPin()&&!pickerOpen&&!unlocked)showLock();}
-    @Override protected void onStop(){super.onStop();stopped=true;if(hasPin()&&!pickerOpen){unlocked=false;if(player!=null)player.pause();hideFullScreen();root.setVisibility(View.INVISIBLE);}}
+    void showLock(){if(lockVisible||!hasPin())return;lockVisible=true;unlocked=false;getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);root.setVisibility(View.INVISIBLE);EditText e=pinField();AlertDialog d=new AlertDialog.Builder(this).setTitle("Ahmet bravser kilitli").setMessage("Devam etmek için PIN gir.").setView(e).setCancelable(false).setPositiveButton("Aç",null).setNegativeButton("Çık",(a,b)->finish()).create();d.setOnShowListener(q->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(!valid(e.getText().toString())){e.setError("PIN yanlış");return;}unlocked=true;lockVisible=false;updateFloating();root.setVisibility(View.VISIBLE);d.dismiss();}));d.show();}
+    final Runnable tick=new Runnable(){public void run(){if(!isFinishing()&&!isDestroyed()){if(unlocked&&!stopped){if(screen.equals("browser")&&discovery==null)scan(web,false,0,0,fullScreen!=null,false);refreshJobs();}handler.postDelayed(this,1500);}}};
+    @Override protected void onStart(){super.onStart();stopped=false;updateFloating();if(hasPin()&&!pickerOpen&&!unlocked)showLock();}
+    @Override protected void onStop(){super.onStop();stopped=true;cancelHold();closeDiscovery();updateFloating();if(hasPin()&&!pickerOpen){unlocked=false;if(player!=null)player.pause();hideFullScreen();root.setVisibility(View.INVISIBLE);}}
     @Override public void onBackPressed(){if(fullScreen!=null){hideFullScreen();return;}if(screen.equals("home")){super.onBackPressed();return;}if(!screen.equals("browser")){showBrowser();return;}if(web!=null&&web.canGoBack())web.goBack();else home();}
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){for(BrowserTab t:tabs)if(t.view!=null&&t.view!=web){t.state=new Bundle();t.view.saveState(t.state);t.view.destroy();t.view=null;}}}
     @Override protected void onDestroy(){inspect.shutdownNow();handler.removeCallbacks(tick);if(player!=null)player.stopPlayback();cancelHold();persistTabs();for(BrowserTab t:tabs)if(t.view!=null){t.view.stopLoading();t.view.destroy();t.view=null;}super.onDestroy();}

@@ -12,11 +12,11 @@ python3 - "$work/AndroidManifest.xml" <<'PY'
 from pathlib import Path
 import sys
 manifest=Path('app/src/main/AndroidManifest.xml').read_text()
-manifest=manifest.replace('<manifest ', '<manifest package="com.ahmet.bravser.next" ', 1)
+manifest=manifest.replace('<manifest ', '<manifest package="com.ahmet.bravser.media" ', 1)
 Path(sys.argv[1]).write_text(manifest)
 PY
 "$bt/aapt2" compile --dir app/src/main/res -o "$work/res.zip"
-"$bt/aapt2" link -o "$work/base.apk" --manifest "$work/AndroidManifest.xml" -I "$jar" --java "$work/gen" --min-sdk-version 26 --target-sdk-version 34 --version-code 5 --version-name 0.5 "$work/res.zip"
+"$bt/aapt2" link -o "$work/base.apk" --manifest "$work/AndroidManifest.xml" -I "$jar" --java "$work/gen" --min-sdk-version 26 --target-sdk-version 34 --version-code 6 --version-name 0.6 "$work/res.zip"
 find app/src/main/java "$work/gen" -type f -name '*.java' > "$work/sources.txt"
 javac -encoding UTF-8 -source 17 -target 17 -classpath "$jar" -d "$work/classes" @"$work/sources.txt"
 javac -encoding UTF-8 -cp "$work/classes" -d "$work/tests" tests/StreamTest.java
