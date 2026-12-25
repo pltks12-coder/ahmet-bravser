@@ -15,6 +15,7 @@ final class DownloadEngine {
     private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final int BUFFER = 64 * 1024;
     private final Context context;
+    final String agent;
     private final ExecutorService queue = Executors.newFixedThreadPool(3);
     private final List<Task> jobs = new CopyOnWriteArrayList<>();
 
@@ -23,7 +24,7 @@ final class DownloadEngine {
         final AtomicLong done = new AtomicLong();
         volatile long total = -1, start = 0;
         volatile String name = "Video", state = "Sırada", detail = "";
-        volatile boolean cancelled;
+        volatile boolean cancelled; boolean hls;
         volatile int parts = 1;
         volatile Uri saved;
         Task(String url, Uri tree, int parts) { this.url=url; this.tree=tree; requestedParts=parts; }
@@ -32,14 +33,15 @@ final class DownloadEngine {
         long speed() { return start==0 ? 0 : done.get()*1000L/Math.max(1L, System.currentTimeMillis()-start); }
         int percent() { return total>0 ? (int)Math.min(100, done.get()*100.0/total) : 0; }
     }
-    DownloadEngine(Context c) { context=c.getApplicationContext(); }
+    DownloadEngine(Context c) { context=c.getApplicationContext(); agent=android.webkit.WebSettings.getDefaultUserAgent(c); }
     List<Task> tasks() { return new ArrayList<>(jobs); }
-    Task enqueue(String raw, Uri tree, int parts) {
+    Task enqueue(String raw, Uri tree, int parts) {return enqueue(raw,tree,parts,false);}
+    Task enqueue(String raw, Uri tree, int parts, boolean hls) {
         String url=raw.trim();
         try { validate(new URL(url)); } catch(Exception e) { throw new IllegalArgumentException("Geçerli bir HTTP(S) video adresi girin."); }
         if(tree==null) throw new IllegalArgumentException("Önce bir indirme klasörü seçin.");
         Task t=new Task(url, tree, parts);
-        t.name=baseName(url); jobs.add(0,t); queue.execute(()->run(t)); return t;
+        t.hls=hls;t.name=baseName(url); jobs.add(0,t); queue.execute(()->run(t)); return t;
     }
     private static void validate(URL url) throws IOException {
         if(!"https".equalsIgnoreCase(url.getProtocol()) && !"http".equalsIgnoreCase(url.getProtocol())) throw new IOException("Desteklenmeyen bağlantı.");
@@ -61,20 +63,13 @@ final class DownloadEngine {
         if(type.equals("video/x-msvideo")) return ".avi";
         if(type.startsWith("video/") || type.equals("application/octet-stream") || type.isEmpty()) {
             for(String ext:new String[]{".mp4",".webm",".mov",".m4v",".mkv",".mpeg",".mpg",".3gp",".avi"}) if(path.endsWith(ext)) return ext;
-            if(type.startsWith("video/") && !type.contains("mp2t")) return ".mp4";
+            if(type.equals("video/mp2t"))return ".ts"; if(type.startsWith("video/")) return ".mp4"; return ".bin";
         }
         throw new IOException("Doğrudan video dosyası bulunamadı; web sayfası, akış listesi veya korumalı kaynak olabilir.");
     }
     private static void check(Task t) throws IOException { if(t.cancelled || Thread.currentThread().isInterrupted()) throw new InterruptedIOException("İptal edildi"); }
-    private static HttpURLConnection open(URL url, String range, String validator) throws IOException {
-        validate(url);
-        HttpURLConnection c=(HttpURLConnection)url.openConnection();
-        c.setInstanceFollowRedirects(true); c.setConnectTimeout(15000); c.setReadTimeout(20000);
-        c.setRequestProperty("User-Agent", "AhmetBravser/0.4 (Android)");
-        c.setRequestProperty("Accept-Encoding", "identity");
-        if(range!=null) c.setRequestProperty("Range",range);
-        if(validator!=null) c.setRequestProperty("If-Range",validator);
-        return c;
+    private HttpURLConnection open(URL u,String range,String validator)throws IOException{
+        return Stream.open(u,agent,range,validator);
     }
     private static void safeResponse(HttpURLConnection c) throws IOException {
         validate(c.getURL()); String encoding=c.getHeaderField("Content-Encoding");
@@ -87,7 +82,11 @@ final class DownloadEngine {
             tmp=File.createTempFile("ahmet-", ".part", context.getCacheDir());
             URL url=new URL(t.url);
             String ext=null, mime=null, validator=null; long length=-1; boolean range=false;
-            if(t.requestedParts>1) {
+            if(Stream.playlist(t.url)||t.hls){
+                Stream stream=Stream.read(t.url,agent);
+                ext=stream.save(tmp,agent,(i,n,bytes)->{check(t);if(bytes==0)t.detail="Parça "+i+" / "+n;t.done.addAndGet(bytes);});
+                t.total=t.done.get();mime=ext.equals(".ts")?"video/mp2t":"video/mp4";
+            }else if(t.requestedParts>1) {
                 HttpURLConnection c=open(url,"bytes=0-0",null);
                 try {
                     int code=c.getResponseCode(); safeResponse(c);
@@ -117,7 +116,7 @@ final class DownloadEngine {
                 if(!range || ext==null) {
                     HttpURLConnection c=open(url,null,null);
                     try {
-                        if(c.getResponseCode()!=200) throw new IOException("Sunucu HTTP " + c.getResponseCode() + " yanıtı verdi.");
+                        if(c.getResponseCode()!=200) throw Stream.http(c.getResponseCode());
                         safeResponse(c); mime=c.getContentType(); ext=extension(mime,c.getURL().toString());
                         t.total=c.getContentLengthLong(); t.parts=1; sequentialFrom(t,c,tmp);
                     } finally { c.disconnect(); }
@@ -127,7 +126,15 @@ final class DownloadEngine {
             if(tmp.length()==0) throw new IOException("Boş video yanıtı.");
             if(t.total>0 && tmp.length()!=t.total) throw new IOException("Video eksik indirildi.");
             if(ext==null) throw new IOException("Video biçimi tanınmadı.");
-            String base=baseName(t.url).replaceFirst("(?i)\\.(mp4|webm|mov|m4v|mkv|mpeg|mpg|3gp|avi)$", "");
+            if(ext.equals(".bin")){
+                try(RandomAccessFile f=new RandomAccessFile(tmp,"r")){
+                    int first=f.readInt(), next=f.readInt();
+                    if(next==0x66747970) ext=".mp4";
+                    else if(first==0x1a45dfa3)ext=".webm";
+                    else throw new IOException("Bu adres video dosyası döndürmedi.");
+                }
+            }
+            String base=baseName(t.url).replaceFirst("(?i)\\.(mp4|webm|mov|m4v|mkv|mpeg|mpg|3gp|avi|m3u8)$", "");
             if(base.length()>80) base=base.substring(0,80);
             String filename=base+"_"+System.currentTimeMillis()+ext;
             t.name=filename; t.state="Kaydediliyor";
@@ -153,7 +160,7 @@ final class DownloadEngine {
         }
         if(t.total>=0 && t.done.get()!=t.total) throw new IOException("Sunucu yanıtı eksik.");
     }
-    private static void parallel(Task t,URL url,File file,long size,String validator) throws IOException {
+    private void parallel(Task t,URL url,File file,long size,String validator) throws IOException {
         int count=(int)Math.min(t.requestedParts, Math.max(1,size/(1024*1024L)));
         t.parts=count;
         try(RandomAccessFile out=new RandomAccessFile(file,"rw")) { out.setLength(size); }
@@ -175,7 +182,7 @@ final class DownloadEngine {
             catch(InterruptedException e) { Thread.currentThread().interrupt(); throw new InterruptedIOException("İptal edildi"); }
         }
     }
-    private static void downloadPart(Task t,URL url,File file,long from,long to,long total,String validator) throws IOException {
+    private void downloadPart(Task t,URL url,File file,long from,long to,long total,String validator) throws IOException {
         HttpURLConnection c=open(url,"bytes="+from+"-"+to,validator);
         try {
             if(c.getResponseCode()!=206) throw new IOException("Sunucu aralığı kabul etmedi.");

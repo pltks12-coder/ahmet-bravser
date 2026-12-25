@@ -12,13 +12,16 @@ python3 - "$work/AndroidManifest.xml" <<'PY'
 from pathlib import Path
 import sys
 manifest=Path('app/src/main/AndroidManifest.xml').read_text()
-manifest=manifest.replace('<manifest ', '<manifest package="com.ahmet.bravser" ', 1)
+manifest=manifest.replace('<manifest ', '<manifest package="com.ahmet.bravser.next" ', 1)
 Path(sys.argv[1]).write_text(manifest)
 PY
 "$bt/aapt2" compile --dir app/src/main/res -o "$work/res.zip"
-"$bt/aapt2" link -o "$work/base.apk" --manifest "$work/AndroidManifest.xml" -I "$jar" --java "$work/gen" --min-sdk-version 26 --target-sdk-version 34 --version-code 4 --version-name 0.4 "$work/res.zip"
+"$bt/aapt2" link -o "$work/base.apk" --manifest "$work/AndroidManifest.xml" -I "$jar" --java "$work/gen" --min-sdk-version 26 --target-sdk-version 34 --version-code 5 --version-name 0.5 "$work/res.zip"
 find app/src/main/java "$work/gen" -type f -name '*.java' > "$work/sources.txt"
 javac -encoding UTF-8 -source 17 -target 17 -classpath "$jar" -d "$work/classes" @"$work/sources.txt"
+javac -encoding UTF-8 -cp "$work/classes" -d "$work/tests" tests/StreamTest.java
+java -ea -cp "$work/classes:$work/tests" com.ahmet.bravser.StreamTest
+python3 tests/probe.py
 mapfile -d '' classes < <(find "$work/classes" -name '*.class' -print0)
 "$bt/d8" --release --min-api 26 --lib "$jar" --output "$work/dex" "${classes[@]}"
 zip -q -j "$work/base.apk" "$work/dex/"*.dex
