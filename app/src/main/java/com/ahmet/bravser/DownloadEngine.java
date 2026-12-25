@@ -70,7 +70,7 @@ final class DownloadEngine {
         validate(url);
         HttpURLConnection c=(HttpURLConnection)url.openConnection();
         c.setInstanceFollowRedirects(true); c.setConnectTimeout(15000); c.setReadTimeout(20000);
-        c.setRequestProperty("User-Agent", "AhmetBravser/0.3 (Android)");
+        c.setRequestProperty("User-Agent", "AhmetBravser/0.4 (Android)");
         c.setRequestProperty("Accept-Encoding", "identity");
         if(range!=null) c.setRequestProperty("Range",range);
         if(validator!=null) c.setRequestProperty("If-Range",validator);
