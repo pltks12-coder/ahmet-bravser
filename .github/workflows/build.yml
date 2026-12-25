@@ -15,10 +15,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-          cache-disabled: true
       - name: Check Android SDK
         shell: bash
         run: |
@@ -31,16 +27,8 @@ jobs:
             printf 'y\ny\ny\ny\ny\ny\ny\ny\n' | "$manager" --licenses || true
             "$manager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
-      - name: Build APK
-        run: gradle --no-daemon :app:assembleDebug
-      - name: Verify and name APK
-        shell: bash
-        run: |
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          test -s "$apk"
-          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-          "$signer" verify --verbose "$apk"
-          cp "$apk" Ahmet-bravser.apk
+      - name: Build and verify APK (native Android SDK)
+        run: bash scripts/build-apk.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Ahmet-bravser-APK
